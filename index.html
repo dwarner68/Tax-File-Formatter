@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tax File Formatter</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  :root {
+    --navy: #002B49;
+    --orange: #FF6A39;
+    --grey: #7A99AC;
+    --lightgrey: #F2F2F2;
+    --darknavy: #1D1F2A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+    background: #f5f6f7;
+    color: var(--darknavy);
+  }
+  header {
+    background: var(--navy);
+    color: #fff;
+    padding: 22px 32px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+  header p {
+    margin: 6px 0 0;
+    color: #cfe0ea;
+    font-size: 14px;
+  }
+  .wrap {
+    max-width: 820px;
+    margin: 32px auto;
+    padding: 0 20px 60px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 10px;
+    padding: 28px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .drop {
+    border: 2px dashed var(--grey);
+    border-radius: 10px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .drop.dragover {
+    background: #eef6fb;
+    border-color: var(--orange);
+  }
+  .drop p { margin: 4px 0; color: #555; }
+  .drop .big { font-size: 16px; font-weight: 600; color: var(--navy); }
+  input[type=file] { display: none; }
+  .filename {
+    margin-top: 14px;
+    font-size: 14px;
+    color: var(--navy);
+    font-weight: 600;
+  }
+  .summary {
+    margin-top: 18px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .summary b { color: var(--navy); }
+  .row-opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    font-size: 14px;
+  }
+  .row-opt input { width: 16px; height: 16px; }
+  button.primary {
+    background: var(--orange);
+    color: #fff;
+    border: none;
+    padding: 12px 22px;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 20px;
+  }
+  button.primary:hover { background: #e85c2b; }
+  button.primary:disabled {
+    background: #ccc;
+    cursor: not-allowed;
+  }
+  .warnings {
+    background: #fff8ec;
+    border: 1px solid #f1c56a;
+    border-radius: 8px;
+    padding: 16px 18px;
+    margin-top: 18px;
+    font-size: 13px;
+  }
+  .warnings h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    color: #8a5c00;
+  }
+  .warnings ul { margin: 0; padding-left: 18px; }
+  .warnings li { margin-bottom: 6px; }
+  .note {
+    background: #eef6fb;
+    border: 1px solid #bcdcee;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-top: 14px;
+    font-size: 13px;
+    color: #234;
+  }
+  .hidden { display: none; }
+  .success {
+    background: #eaf7ee;
+    border: 1px solid #a9dcb8;
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin-top: 18px;
+    font-size: 14px;
+    color: #1f5c33;
+  }
+  footer {
+    text-align: center;
+    font-size: 12px;
+    color: #999;
+    padding: 10px 0 30px;
+  }
+  .toggle-warn {
+    background: none;
+    border: none;
+    color: var(--navy);
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 0;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Tax File Formatter</h1>
+  <p>Drop in a raw ZIP-level tax rate file (CSV) and get it back formatted for upload — no setup needed.</p>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <div class="drop" id="dropZone">
+      <p class="big">Drop your tax rate CSV here</p>
+      <p>or click to browse</p>
+      <div class="filename" id="fileName"></div>
+    </div>
+    <input type="file" id="fileInput" accept=".csv">
+
+    <div id="summaryBlock" class="hidden">
+      <div class="summary" id="summaryText"></div>
+
+      <div class="row-opt">
+        <input type="checkbox" id="specialRateToggle">
+        <label for="specialRateToggle">Add "Special Rate" detail line(s) (from EstimatedSpecialRate — e.g. transit authority / special district tax). Categories with more than one distinct special rate get numbered lines automatically.</label>
+      </div>
+
+      <div id="flNote" class="note hidden">
+        Rows detected as Florida (FL) will get the $18,000 combined state/county vessel-tax cap applied automatically (County Tax max = rate × $5,000; State Tax max = $18,000 − County Tax max). Other states get Minimum/Maximum/Threshold = 0 throughout.
+      </div>
+
+      <div id="warningsBlock" class="warnings hidden">
+        <h3 id="warningsTitle"></h3>
+        <ul id="warningsList"></ul>
+      </div>
+
+      <button class="primary" id="generateBtn">Generate & Download Formatted File</button>
+
+      <div id="successBlock" class="success hidden"></div>
+    </div>
+  </div>
+</div>
+
+<footer>Runs entirely in your browser — nothing is uploaded anywhere.</footer>
+
+<script>
+(function() {
+  "use strict";
+
+  // ---------- CSV parsing ----------
+  function parseCSV(text) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; }
+          else { inQuotes = false; }
+        } else { field += c; }
+      } else {
+        if (c === '"') inQuotes = true;
+        else if (c === ',') { row.push(field); field = ""; }
+        else if (c === '\r') { /* skip */ }
+        else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ""; }
+        else field += c;
+      }
+    }
+    if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.length > 1 || (r.length === 1 && r[0] !== ""));
+  }
+
+  function rowsToObjects(rows) {
+    const header = rows[0].map(h => h.trim());
+    const out = [];
+    for (let i = 1; i < rows.length; i++) {
+      const obj = {};
+      header.forEach((h, idx) => obj[h] = (rows[i][idx] !== undefined ? rows[i][idx] : "").trim());
+      out.push(obj);
+    }
+    return out;
+  }
+
+  // ---------- Category grouping (mirrors format_tax_file.py) ----------
+  const COUNTY_MAX_CAP_BASE = 5000;
+  const STATE_MAX_CAP = 18000;
+
+  function mostCommon(counts) {
+    // counts: Map(value -> count). Returns the key with the highest count
+    // (ties broken by first-seen / Map insertion order).
+    let best = null, bestCount = -1;
+    for (const [key, count] of counts) {
+      if (count > bestCount) { best = key; bestCount = count; }
+    }
+    return [best, bestCount];
+  }
+
+  function buildCategories(records) {
+    const byName = new Map();
+    const order = [];
+    for (const r of records) {
+      const name = (r.TaxRegionName || "").trim();
+      if (!name) continue;
+      if (!byName.has(name)) { byName.set(name, []); order.push(name); }
+      byName.get(name).push(r);
+    }
+
+    const categories = [];
+    const conflictWarnings = [];
+    const cityOverrideNotes = [];
+    const nonFlNames = new Set();
+
+    for (const name of order) {
+      const group = byName.get(name);
+      const state = (group[0].State || "").trim().toUpperCase();
+
+      // Majority (State, County) pair — the primary jurisdiction signal. A
+      // conflict here means the name spans genuinely different tax areas
+      // (e.g. "LEE" in Florida, "LAFAYETTE" in Louisiana).
+      const comboCounts = new Map();
+      for (const r of group) {
+        const key = [r.StateRate, r.EstimatedCountyRate].join("|");
+        comboCounts.set(key, (comboCounts.get(key) || 0) + 1);
+      }
+      const [best, bestCount] = mostCommon(comboCounts);
+      const [stateRateStr, countyRateStr] = best.split("|");
+
+      if (comboCounts.size > 1) {
+        const comboSummary = Array.from(comboCounts.entries())
+          .map(([k, c]) => `${k.replace(/\|/g, "/")} ×${c}`).join(", ");
+        conflictWarnings.push(
+          `"${name}": ${group.length} zip rows split across ${comboCounts.size} different (State,County) combos (${comboSummary}) — used the majority combo, used in ${bestCount} of ${group.length} rows.`
+        );
+      }
+      if (state !== "FL") nonFlNames.add(name);
+
+      const matchingRows = group.filter(r => [r.StateRate, r.EstimatedCountyRate].join("|") === best);
+
+      // Local Tax / City rate: majority nonzero value among matching rows;
+      // if none, fall back to any nonzero value anywhere in the group.
+      const cityCounts = new Map();
+      for (const r of matchingRows) {
+        const v = parseFloat(r.EstimatedCityRate || "0") || 0;
+        if (v !== 0) cityCounts.set(r.EstimatedCityRate, (cityCounts.get(r.EstimatedCityRate) || 0) + 1);
+      }
+      let cityRateStr = "0";
+      if (cityCounts.size > 0) {
+        cityRateStr = mostCommon(cityCounts)[0];
+      } else {
+        const wholeCityCounts = new Map();
+        for (const r of group) {
+          const v = parseFloat(r.EstimatedCityRate || "0") || 0;
+          if (v !== 0) wholeCityCounts.set(r.EstimatedCityRate, (wholeCityCounts.get(r.EstimatedCityRate) || 0) + 1);
+        }
+        if (wholeCityCounts.size > 0) {
+          cityRateStr = mostCommon(wholeCityCounts)[0];
+          cityOverrideNotes.push(
+            `"${name}": majority county rows all had a 0% city rate, but ${(parseFloat(cityRateStr) * 100)}% was found elsewhere in the file for this name — used it for Local Tax.`
+          );
+        }
+      }
+
+      const specialSet = new Set();
+      for (const r of matchingRows) {
+        const v = parseFloat(r.EstimatedSpecialRate || "0") || 0;
+        if (v !== 0) specialSet.add(v);
+      }
+      const specialRates = Array.from(specialSet).sort((a, b) => a - b);
+
+      categories.push({
+        name: name,
+        state: state,
+        stateRate: parseFloat(stateRateStr) || 0,
+        countyRate: parseFloat(countyRateStr) || 0,
+        cityRate: parseFloat(cityRateStr) || 0,
+        specialRates: specialRates,
+      });
+    }
+
+    return { categories, conflictWarnings, cityOverrideNotes, nonFlCount: nonFlNames.size };
+  }
+
+  function computeMaxes(cat) {
+    if (cat.state === "FL") {
+      const countyRatePct = cat.countyRate * 100;
+      const countyMax = Math.round((countyRatePct * COUNTY_MAX_CAP_BASE / 100) * 100) / 100;
+      const stateMax = Math.round((STATE_MAX_CAP - countyMax) * 100) / 100;
+      return { stateMax, countyMax };
+    }
+    return { stateMax: 0, countyMax: 0 };
+  }
+
+  // ---------- XLSX writer (OOXML, hand-rolled, no dependencies) ----------
+  function makeCRCTable() {
+    const table = [];
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    return table;
+  }
+  const CRC_TABLE = makeCRCTable();
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xFF];
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  function strToBytes(str) { return new TextEncoder().encode(str); }
+  function u16(n) { return [n & 0xFF, (n >>> 8) & 0xFF]; }
+  function u32(n) { return [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]; }
+
+  function buildZip(files) {
+    const localParts = [], centralParts = [];
+    let offset = 0;
+    for (const f of files) {
+      const nameBytes = strToBytes(f.name);
+      const dataBytes = f.data;
+      const crc = crc32(dataBytes);
+      const size = dataBytes.length;
+      const localHeader = new Uint8Array([
+        ...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21),
+        ...u32(crc), ...u32(size), ...u32(size), ...u16(nameBytes.length), ...u16(0),
+      ]);
+      localParts.push(localHeader, nameBytes, dataBytes);
+      const centralHeader = new Uint8Array([
+        ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21),
+        ...u32(crc), ...u32(size), ...u32(size), ...u16(nameBytes.length), ...u16(0), ...u16(0),
+        ...u16(0), ...u16(0), ...u32(0), ...u32(offset),
+      ]);
+      centralParts.push(centralHeader, nameBytes);
+      offset += localHeader.length + nameBytes.length + dataBytes.length;
+    }
+    const centralDirStart = offset;
+    let centralDirSize = 0;
+    for (const p of centralParts) centralDirSize += p.length;
+    const eocd = new Uint8Array([
+      ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length),
+      ...u32(centralDirSize), ...u32(centralDirStart), ...u16(0),
+    ]);
+    const all = [...localParts, ...centralParts, eocd];
+    let totalLen = 0;
+    for (const p of all) totalLen += p.length;
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const p of all) { out.set(p, pos); pos += p.length; }
+    return out;
+  }
+
+  function colLetter(n) {
+    let s = "";
+    while (n > 0) { const rem = (n - 1) % 26; s = String.fromCharCode(65 + rem) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  function xmlEscape(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  }
+
+  function buildSheetXml(rows, colWidths) {
+    let cols = '<cols>';
+    for (const [letter, width] of Object.entries(colWidths)) {
+      const idx = letter.charCodeAt(0) - 64;
+      cols += `<col min="${idx}" max="${idx}" width="${width}" customWidth="1"/>`;
+    }
+    cols += '</cols>';
+    let sheetData = '<sheetData>';
+    for (const row of rows) {
+      if (row.cells.length === 0) { sheetData += `<row r="${row.r}"/>`; continue; }
+      sheetData += `<row r="${row.r}">`;
+      for (const cell of row.cells) {
+        const ref = colLetter(cell.col) + row.r;
+        const s = cell.bold ? ' s="1"' : '';
+        if (cell.type === 'str') {
+          sheetData += `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(cell.value)}</t></is></c>`;
+        } else if (cell.type === 'bool') {
+          sheetData += `<c r="${ref}"${s} t="b"><v>${cell.value ? 1 : 0}</v></c>`;
+        } else {
+          sheetData += `<c r="${ref}"${s}><v>${cell.value}</v></c>`;
+        }
+      }
+      sheetData += '</row>';
+    }
+    sheetData += '</sheetData>';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cols}${sheetData}</worksheet>`;
+  }
+
+  const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+  const RELS_ROOT = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+  const WORKBOOK_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Tax Categories" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
+  const WORKBOOK_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+  const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>
+<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="2">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+  function buildXlsx(rows, colWidths) {
+    const sheetXml = buildSheetXml(rows, colWidths);
+    const files = [
+      { name: '[Content_Types].xml', data: strToBytes(CONTENT_TYPES) },
+      { name: '_rels/.rels', data: strToBytes(RELS_ROOT) },
+      { name: 'xl/workbook.xml', data: strToBytes(WORKBOOK_XML) },
+      { name: 'xl/_rels/workbook.xml.rels', data: strToBytes(WORKBOOK_RELS) },
+      { name: 'xl/styles.xml', data: strToBytes(STYLES_XML) },
+      { name: 'xl/worksheets/sheet1.xml', data: strToBytes(sheetXml) },
+    ];
+    return buildZip(files);
+  }
+
+  // ---------- Build worksheet rows from categories ----------
+  const GL_ACCOUNT = 33200;
+  const COL_WIDTHS = {
+    A: 16.0, B: 10.71, C: 12.57, D: 16.14, E: 14.71, F: 17.0,
+    G: 16.29, H: 18.0, I: 16.43, J: 17.71, K: 5.0, L: 9.57,
+    M: 9.86, O: 7.86, P: 10.29,
+  };
+
+  function buildWorksheetRows(categories, includeSpecial) {
+    const rows = [];
+    rows.push({ r: 1, cells: [
+      { col: 1, value: "Tax Category", type: "str", bold: true },
+      { col: 3, value: "Taxable Type", type: "str", bold: true },
+      { col: 4, value: "Calculation Level", type: "str", bold: true },
+      { col: 5, value: "Rounding Level", type: "str", bold: true },
+      { col: 6, value: "GL Interface Level", type: "str", bold: true },
+      { col: 7, value: "Parts GL Account ", type: "str", bold: true },
+      { col: 8, value: "Service GL Account", type: "str", bold: true },
+      { col: 9, value: "Sales GL Account ", type: "str", bold: true },
+      { col: 10, value: "Rental GL Account ", type: "str", bold: true },
+    ]});
+    rows.push({ r: 2, cells: [
+      { col: 2, value: "Detail Line", type: "str", bold: false },
+      { col: 11, value: "Rate", type: "str", bold: false },
+      { col: 12, value: "Minimum", type: "str", bold: false },
+      { col: 13, value: "Maximum", type: "str", bold: false },
+      { col: 14, value: "Threshold", type: "str", bold: false },
+      { col: 15, value: "Taxable", type: "str", bold: false },
+      { col: 16, value: "Threshold ", type: "str", bold: false },
+    ]});
+
+    let r = 3;
+    for (const cat of categories) {
+      const { stateMax, countyMax } = computeMaxes(cat);
+      rows.push({ r, cells: [
+        { col: 1, value: cat.name, type: "str", bold: false },
+        { col: 3, value: "Taxable", type: "str", bold: false },
+        { col: 4, value: "Aggregate", type: "str", bold: false },
+        { col: 5, value: "Midpoint", type: "str", bold: false },
+        { col: 6, value: "Tax Total", type: "str", bold: false },
+        { col: 7, value: GL_ACCOUNT, type: "num", bold: false },
+        { col: 8, value: GL_ACCOUNT, type: "num", bold: false },
+        { col: 9, value: GL_ACCOUNT, type: "num", bold: false },
+        { col: 10, value: GL_ACCOUNT, type: "num", bold: false },
+      ]});
+      r++;
+
+      const details = [
+        ["State Tax", Math.round(cat.stateRate * 100 * 10000) / 10000, stateMax],
+        ["County Tax", Math.round(cat.countyRate * 100 * 10000) / 10000, countyMax],
+        ["Local Tax", Math.round((cat.cityRate || 0) * 100 * 10000) / 10000, 0],
+      ];
+      if (includeSpecial) {
+        const specials = cat.specialRates || [];
+        if (specials.length <= 1) {
+          const v = specials.length ? specials[0] : 0;
+          details.push(["Special Rate", Math.round(v * 100 * 10000) / 10000, 0]);
+        } else {
+          specials.forEach((v, i) => {
+            details.push([`Special Rate ${i + 1}`, Math.round(v * 100 * 10000) / 10000, 0]);
+          });
+        }
+      }
+
+      for (const [label, rate, maxVal] of details) {
+        rows.push({ r, cells: [
+          { col: 2, value: label, type: "str", bold: false },
+          { col: 11, value: rate, type: "num", bold: false },
+          { col: 12, value: 0, type: "num", bold: false },
+          { col: 13, value: maxVal, type: "num", bold: false },
+          { col: 14, value: 0, type: "num", bold: false },
+          { col: 15, value: false, type: "bool", bold: false },
+          { col: 16, value: false, type: "bool", bold: false },
+        ]});
+        r++;
+      }
+      rows.push({ r, cells: [] }); // blank separator
+      r++;
+    }
+    return rows;
+  }
+
+  // ---------- UI wiring ----------
+  const dropZone = document.getElementById("dropZone");
+  const fileInput = document.getElementById("fileInput");
+  const fileNameEl = document.getElementById("fileName");
+  const summaryBlock = document.getElementById("summaryBlock");
+  const summaryText = document.getElementById("summaryText");
+  const specialRateToggle = document.getElementById("specialRateToggle");
+  const flNote = document.getElementById("flNote");
+  const warningsBlock = document.getElementById("warningsBlock");
+  const warningsTitle = document.getElementById("warningsTitle");
+  const warningsList = document.getElementById("warningsList");
+  const generateBtn = document.getElementById("generateBtn");
+  const successBlock = document.getElementById("successBlock");
+
+  let currentData = null; // { categories, conflictWarnings, nonFlCount, baseName }
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener("change", (e) => {
+    if (e.target.files.length) handleFile(e.target.files[0]);
+  });
+
+  function handleFile(file) {
+    fileNameEl.textContent = file.name;
+    successBlock.classList.add("hidden");
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      const rowsRaw = parseCSV(text);
+      const records = rowsToObjects(rowsRaw);
+      const { categories, conflictWarnings, cityOverrideNotes, nonFlCount } = buildCategories(records);
+
+      const states = Array.from(new Set(categories.map(c => c.state))).sort();
+      const anySpecial = categories.some(c => c.specialRates && c.specialRates.length > 0);
+      const multiSpecialCount = categories.filter(c => c.specialRates && c.specialRates.length > 1).length;
+
+      currentData = {
+        categories,
+        conflictWarnings,
+        nonFlCount,
+        baseName: file.name.replace(/\.csv$/i, "")
+      };
+
+      summaryText.innerHTML =
+        `<b>${records.length}</b> raw rows &rarr; <b>${categories.length}</b> tax categories<br>` +
+        `State(s) detected: <b>${states.join(", ") || "n/a"}</b>` +
+        (multiSpecialCount ? `<br><b>${multiSpecialCount}</b> categories have more than one special rate — they'll get numbered "Special Rate 1", "Special Rate 2", etc.` : "");
+      summaryBlock.classList.remove("hidden");
+
+      specialRateToggle.checked = anySpecial;
+      flNote.classList.toggle("hidden", !states.includes("FL"));
+
+      const allNotes = [];
+      if (conflictWarnings.length) {
+        allNotes.push(`<b>${conflictWarnings.length} tax category name(s) span more than one State/County combo in the raw file</b> — the majority combo was used for each:`);
+        allNotes.push(...conflictWarnings);
+      }
+      if (cityOverrideNotes.length) {
+        allNotes.push(`<b>${cityOverrideNotes.length} category(ies) got a Local Tax rate from outside the majority county's rows</b> (since the majority rows were all 0%):`);
+        allNotes.push(...cityOverrideNotes);
+      }
+      if (allNotes.length) {
+        warningsTitle.innerHTML = "Please double-check the following:";
+        warningsList.innerHTML = allNotes.map(w => `<li>${xmlEscape(w).replace(/&lt;b&gt;/g, "<b>").replace(/&lt;\/b&gt;/g, "</b>")}</li>`).join("");
+        warningsBlock.classList.remove("hidden");
+      } else {
+        warningsBlock.classList.add("hidden");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  generateBtn.addEventListener("click", () => {
+    if (!currentData) return;
+    const includeSpecial = specialRateToggle.checked;
+    const rows = buildWorksheetRows(currentData.categories, includeSpecial);
+    const bytes = buildXlsx(rows, COL_WIDTHS);
+    const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = currentData.baseName + " - Formatted.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+    successBlock.textContent = `Done — downloaded "${a.download}" with ${currentData.categories.length} tax categories.`;
+    successBlock.classList.remove("hidden");
+  });
+})();
+</script>
+
+</body>
+</html>
